@@ -1,0 +1,421 @@
+---
+title: "How UFC Fights Are Won: Paths to Victory, 1993 - Present"
+author: "Arturo Rodriguez"
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+# 1. Introduction
+
+The Ultimate Fighting Championship (UFC) has changed a great deal since its first event in 1993. Early events pitted fighters from different martial arts against each other, while today's fighters are trained across striking and grappling. This project focuses on asking how have UFC fights been won over time, and does the way a fighter usually wins relate to how long their UFC career lasts?
+
+This matters to anyone who follows the sport, from fans to analysts to people who cover or bet on fights, because the way fights end affects how they are scored, promoted, and judged
+
+To ansewer this, I used UFC fight records from the TidyTuesday project (contains 8700 fights). I grouped the result labels into a few different categories(KO/TKO, submission, decision, doctor stoppage), converted the fight time into seconds, and reshaped the data to one row per fighter per fight so I could build career summaries. I then used time trend plots, boxplots, and summary tables to compare fights across eras and fighters across winning styles. The goal is to show reader how the sport's results have shifted and whether any winning style is linked to longer careers
+
+# 2. Packages
+
+```{r}
+#| label: packages
+library(tidyverse)
+library(lubridate)
+library(scales)
+library(knitr)
+```
+
+- `tidyverse`: a collection of packages for importing, cleaning, reshaping, and plotting data (includes `dyply`, `tidyr`, `readr`, `stringr`, `purr`, and `ggplot2`)
+- `lubridate`: works with dates, used to extract the year of each fight.
+- `scales`: formats plot axes, for example as percentages.
+- `knitr`: builds clean tables in the HTML report with `kable()`.
+
+
+# 3. Data Preparation
+
+## 3.1 Source
+
+The data comes from the TidyTuesday project for July 7, 2026 ([link](https://github.com/rfordatascience/tidytuesday/tree/main/data/2026/2026-07-07)). It was complied from UFCStats and other public sources, and its describes UFC fights, athletes, and rankings. I used three files:
+
+- `ufc_fights.csv`: 8,736 fights with 15 variables(fighters, results, method, round, time, format, weight class, date)
+- `ufcstats_data.csv`: 4,504 fighters with 18 variables (height, reach, stance, date of birth, and career statistics)
+- `ufc_rankings_dataset.csv`: 100,477 rows of ranking by weight class and date.
+
+The data was originally used to describe UFC competition and fighter performance
+
+```{r}
+#|label: import
+base_url <-"https://raw.githubusercontent.com/rfordatascience/tidytuesday/main/data/2026/2026-07-07/"
+
+fights <- read_csv(paste0(base_url, "ufc_fights.csv"))
+ufcstats <- read_csv(paste0(base_url, "ufcstats_data.csv"))
+rankings <- read_csv(paste0(base_url, "ufc_rankings_dataset.csv"))
+```
+## 3.2 Inspecting the raw data
+
+Several features of the raw data shaped my cleaning:
+
+- The `method` column has 10 different labels (for example "Decision - Unanimous", "TKO - Doctor's Stoppage", "Overturned")
+- The 'time' column is stored as text such as "5M 0S" instead of standard time format, so it had to be converted to seconds.
+- Results include wins and losses but also 65 draws and 91 no contests, which have no winner.
+- The first listed fighter won about 64% of decisive fights, so fighter order is not random and I do not use it as a variable.
+- `weight_class` has over 100 labels because interim title fights and tournaments have their own names.
+- The only missing values in the fights table are in `judging_details` which I did not use.
+
+```{r}
+#| label: inspect
+dim(fights)
+fights |> count(method, sort = TRUE)
+fights |> count(weight_class, sort = TRUE) |> head(25)
+fights |> count(f1_result, f2_result, sort = TRUE)
+fights |> count(time_format, sort = TRUE)
+class(fights$time)
+colSums(is.na(fights))
+```
+
+## 3.3 Cleaning the fights data
+
+The raw 'method' column has ten values so I grouped them into KO/TKO
+
+I made these changes to the data:
+
+1. **Grouped methods** into KO/TKO, Submission, Decision, Doctor Stoppage, and Other, so patterns are visible without ten seperate labels.
+2. **Flagged fights with a winner** and used only these when studying how fights are won, since draws and no contests have no winning method. 
+3. **Converted `time` to seconds** and comnined it with the round and scheduled format to compute total fight duration, since the round alone does not show how long a fight lasted.
+4. **Collapsed wegiht classes** into 13 standard divisions (with an "Other / special" group of 198 fights) so divisions can be compared
+5. **Created eras** (1993 - 2004, 2005-2009, 2010 - 2014, 2015 - 2019, 2020+) to show how fights changed over time.
+6. **Reshaped to one row per fighter per fight** and summarized each fighter's career, including each fighter's most common winning method(only for fighters with atleast 5 win, so small samples do not interfere with our results)
+
+```{r}
+
+# |label: clean-fights
+
+# Convert "4:45" (m:s) or "00:04:45" (h:m:s) to second 
+
+time_to_sec <- function(x){
+  x <- str_trim(as.character(x))
+  hrs <- as.numeric(str_match(x, "(\\d+)\\s*H")[,2])
+  mins <- as.numeric(str_match(x, "(\\d+)\\s*M")[,2])
+  secs <- as.numeric(str_match(x, "(\\d+)\\s*S")[,2])
+  valid <- str_detect(x, "\\d+\\s*[HMS]")
+  total <- replace_na(hrs, 0) * 3600 + replace_na(mins, 0) * 60 + replace_na(secs, 0)
+  if_else(valid, total, NA_real_)
+}
+
+# Second in each scheduled round, from time_format like "3 Rnd (5-5-5)"
+
+round_lengths <- function(fmt){
+  inside <- str_match(fmt, "\\(([0-9-]+)\\)")[,2]
+  as.numeric(str_split(inside, "-")[[1]]) * 60
+}
+
+fights_clean <- fights |>
+  mutate(
+    year = year(date),
+    era = cut(year,
+              breaks = c(1992, 2004, 2009, 2014, 2019, Inf),
+              labels = c("1993-2004", "2005-2009", "2010-2014",
+                         "2015-2019", "2020+")),
+    m = str_to_lower(method),
+    method_type = case_when(
+      str_detect(m, "doctor") ~ "Doctor Stoppage",
+      str_detect(m, "decision") ~ "Decision",
+      str_detect(m, "submission") ~ "Submission",
+      str_detect(m, "\\bko|tko") ~ "KO/TKO",
+      TRUE ~ "Other"
+    ),
+    finished = method_type %in% c("KO/TKO", "Submission", "Doctor Stoppage"),
+    has_winner = (f1_result == "W" & f2_result == "L") |
+      (f1_result == "L" & f2_result == "W"),
+    standard_format = case_when(
+      time_format == "3 Rnd (5-5-5)" ~ "3 rounds",
+      time_format == "5 Rnd (5-5-5-5-5)" ~ "5 rounds",
+      TRUE ~ "Other format"
+    ),
+    title_bout = str_detect(weight_class, regex("title", ignore_case = TRUE)),
+    division = weight_class |>
+      str_remove_all(regex("title|bout|ufc", ignore_case = TRUE)) |>
+      str_squish(),
+    end_sec = time_to_sec(time)
+    
+  ) |>
+  select(-m)
+
+# Total duration = full earlier rounds + time in the final round
+
+fights_clean <- fights_clean |>
+  mutate(
+    duration_sec = pmap_dbl(list(time_format, round, end_sec), function(f, r, t){
+      if(is.na(f) || is.na(r) || is.na(t)) return(NA_real_)
+      sum(round_lengths(f)[seq_len(r-1)]) + t
+    })
+  )
+
+division_pattern <- paste(
+  "Women.s Strawweight", "Women.s Flyweight", "Women.s Bantamweight",
+  "Women.s Featherweight", "Straweight", "Flyweight", "Bantamweight",
+  "Featherweight", "Lightweight", "Welterweight", "Middleweight",
+  "Light Heavyweight", "Heavyweight",
+  sep ="|"
+  
+)
+
+fights_clean <- fights_clean |>
+  mutate(
+    division_std = str_extract(division, regex(division_pattern,ignore_case = TRUE)),
+    division_std = str_replace(division_std, "Women.s", "Women's"),
+    division_std = replace_na(division_std, "Other / special"),
+    division_std = factor(division_std, levels = c(
+      "Strawweight", "Flyweight", "Bantamweight", "Featherweight",
+      "Lightweight", "Welterweight", "Middleweight", "Light Heavyweight",
+      "Heavyweight", "Women's Strawweight", "Women's Flyweight",
+      "Women's Bantamweight", "Women's Featherweight", "Other / special"))
+  )
+
+```
+
+### Sanity Checks
+
+```{r}
+# label: check-clean
+
+fights_clean |> count(method_type)
+fights_clean |> count(has_winner)
+fights_clean |> count(division, sort = TRUE) |> print(n = 30)
+summary(fights_clean$duration_sec)
+```
+
+## 3.4 One row per fighter per fight
+
+The raw table has two fighers in every row. Stacking them into one row per fighter per fight letsme calculate each figher's career record and the share of wins by each method.
+
+```{r}
+#| label: long-format
+
+fights_long <- bind_rows(
+  fights_clean |>
+    transmute(fight_url, date, year, era, division_std, title_bout,
+              standard_format, method_type, finished, duration_sec,
+              fighter = f1_name, opponent = f2_name, result = f1_result),
+  fights_clean |>
+    transmute(fight_url, date, year, era, division_std, title_bout,
+              standard_format, method_type, finished, duration_sec,
+              fighter = f2_name, opponent = f1_name, result = f2_result)
+  
+)
+
+nrow(fights_long)
+fights_long |> count(result)
+
+```
+
+## 3.5 Career summaries
+
+For each fighter I calculated their record, how long they fought in the UFC, and what share of their wins came by KO/TKO, submission, or decision. Draws and no contests are left out, and "dominant method" is only assigned to fighters with at least 5 wins so tha tiny samples do not interfere with results
+
+```{r}
+#| label: careers
+
+careers<- fights_long |>
+  filter(result %in% c ("W", "L")) |>
+  group_by(fighter) |>
+  summarise(
+    n_fights = n(),
+    wins = sum(result == "W"),
+    losses = sum(result == "L"),
+    win_pct = wins / n_fights,
+    first_fight = min(date),
+    last_fight = max(date),
+    years_active = as.numeric(last_fight - first_fight) / 365.25,
+    .groups = "drop"
+  )
+
+# Share of each fighter's wins by method
+
+win_mix <- fights_long |>
+  filter(result == "W") |>
+  count(fighter, method_type) |>
+  group_by(fighter) |>
+  mutate(share = n / sum(n)) |>
+  ungroup() |>
+  select(-n) |>
+  pivot_wider(names_from = method_type, values_from = share, values_fill = 0)
+
+dominant <- fights_long |>
+  filter(result == "W", method_type %in% c("KO/TKO", "Submission", "Decision")) |>
+  count(fighter, method_type, name = "n_method") |>
+  group_by(fighter) |>
+  slice_max(n_method, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  select(fighter, dominant_method = method_type)
+
+careers <-
+  careers |>
+  select(-any_of("dominant_method")) |>
+  left_join(dominant, by = "fighter") |>
+  mutate(dominant_method = if_else(wins < 5, NA_character_, dominant_method))
+
+```
+
+## 3.6 The clean data
+
+Below are the first rows of the cleaned fights table and the ten fighters with the most UFC fights from the career summary table.
+
+```{r}
+#| label: final-data
+
+fights_clean |>
+  select(date, f1_name, f2_name, division_std, method_type, round,
+         duration_sec, has_winner) |>
+  head(10) |>
+  kable(caption = "First 10 rows of the cleaned fights data")
+
+careers |>
+  arrange(desc(n_fights))|>
+  select(fighter, n_fights, wins, losses, win_pct, years_active, dominant_method) |>
+  head(10) |>
+  mutate(win_pct = percent(win_pct, accuracy = 0.1),
+         years_active = round(years_active, 1)) |>
+  kable(caption = "Ten fighters with the most UFC fights")
+
+``` 
+
+## 3.7 Summary of the key Variables
+
+```{r}
+#| label: variable summary
+
+pct <- function(x) percent(x, accuracy = 0.1)
+
+# Turn a categorical variable into text 
+
+share_text <- function(x) {
+  tab <- sort(table(x), decreasing = TRUE)
+  paste0(names(tab), " ", pct(as.numeric(tab) / sum(tab)), collapse = "; ")
+  
+}
+div_tab <- sort(table(fights_clean$division_std), decreasing = TRUE)
+var_summary <- tibble(
+  Variable = c("year", "era", "division_std", "method_type", "has_winner",
+               "standard_format", "duration_sec", 
+               "n_fights", "years_active", "win_pct", "dominant_method"),
+  Table = c(rep("fights_clean", 7), rep("careers", 4)),
+  Description = c(
+    "Year of the fight",
+    "Group of years",
+    "Standardized weight division",
+    "How the fight ended (grouped)",
+    "Fight has a clear winner (not a draw or no contest)",
+    "Scheduled format of the fight",
+    "Total fight length in seconds",
+    "UFC fights per fighter (wins and losses only)",
+    "Years between a fighter's first and last UFC fight",
+    "Share of a fighter's fights that were wins",
+    "Most common winning method (fighters with 5+ wins)"),
+    Summary = c(
+      paste(min(fights_clean$year), "to", max(fights_clean$year)),
+      share_text(fights_clean$era),
+      paste0(length(div_tab), " divisions; most common: ", names(div_tab)[1],
+             " (", pct(div_tab[[1]] / sum (div_tab)), ") "),
+      share_text(fights_clean$method_type),
+      paste0(pct(mean(fights_clean$has_winner)), " of fights have a winner"),
+      share_text(fights_clean$standard_format),
+      paste0("Median ", round(median(fights_clean$duration_sec, na.rm = TRUE) / 60, 1),
+             "min; range ", round(min(fights_clean$duration_sec, na.rm =  TRUE) / 60, 1),
+             " to ", round(max(fights_clean$duration_sec, na.rm = TRUE) / 60, 1),
+             " min; ", sum(is.na(fights_clean$duration_sec)), " missing"),
+      paste0("Median ", median(careers$n_fights), " ; max ", max(careers$n_fights)),
+      paste0("Median ", round(median(careers$years_active), 1),
+             "years ; max ", round(max(careers$years_active), 1)),
+      paste0("Mean ", pct(mean(careers$win_pct))),
+      share_text(careers$dominant_method)
+  )
+)
+
+kable(var_summary, caption = " Summary of the variables used in the analysis")
+
+```
+The cleaned fights table has `r format(nrow(fights_clean), big.mark = ",") ` fights from `r min(fights_clean$year)` to `r max(fights_clean$year)` and `r pct(mean(fights_clean$has_winner))` of them have a clear winner. The career table has `r format(nrow(careers), big.mark = ",")` fighters, with a median of  `r median(careers$n_fights)` UFC fights each and a median career length of `r round(median(careers$years_active), 1)` years.
+```
+
+# Exploratory Data Analysis
+
+## 4.1 How fights are won over time
+
+```{r}
+#| label: fig-method-trend
+
+fights_clean |>
+  filter(has_winner, method_type!= "Other") |>
+  count(year, method_type) |>
+  complete(year, method_type, fill = list(n = 0)) |>
+  group_by(year) |>
+  mutate(share = n / sum(n)) |>
+  ggplot(aes(year, share, fill = method_type)) +
+  geom_area() +
+  scale_y_continuous(labels = percent) +
+  scale_fill_brewer(palette = "Set2") +
+  labs(title = "How UFC fights are won, 1993 to present",
+       x = "Year", y = " Share of fights with a winner", fill = "Method")
+
+```
+
+Submissions made up a large share of early UFC wins, but their share dropped shared after the 1990s and has stayed low since about 2010. Decisions grew from a very small share to about half of all fights, while KO/TKO wins stayed fairly steady at about a third. This suggests that fighters became more well rounded so one skill was less likely to end a fight quickly.
+
+## 4.2 Fight duration by era
+
+```{r}
+#| label: fig-duration
+
+fights_clean |>
+  filter(standard_format != "Other format", !is.na(duration_sec)) |>
+  ggplot(aes(x = era, y = duration_sec / 60, fill = standard_format)) +
+  geom_boxplot(outlier.alpha = 0.2) + 
+  scale_fill_brewer(palette = "Sets2") +
+  labs(title = "Fight duration by era and scheduled format",
+       x = "Era", y = "Duration (minutes)", fill = "Format")
+
+```
+
+In the first era, three round fights had a median under the full 15 minutes. By 2010 onward, the median is close to the full distance , meaning most fights now go the distance. Five round fights, which are mostly title and main event bout, have have a median of about 21 minutes in most recent years. Early five round fights ar rare so those comparisons are less reliable.
+
+
+## 4.3 Career length by dominant winning method
+
+```{r}
+#| label: fig-careers
+
+careers|>
+  filter(!is.na(dominant_method)) |>
+  ggplot(aes(dominant_method, years_active)) +
+  geom_boxplot(fill = "grey85") +
+  labs(title = "Career length by most common way of winning",
+       subtitle = "Fighters with at least 5 UFC wins",
+       x = "Dominant winning method", y = "Years between first and last UFC fight")
+
+careers |>
+  filter(!is.na(dominant_method)) |>
+  group_by(dominant_method) |>
+  summarise(fighters = n(),
+            median_fights = median(n_fights),
+            median_years = round(median(years_active), 1),
+            mean_win_pct = percent(mean(win_pct), accuracy = 0.1)) |>
+  kable()
+
+```
+
+Career length looks about the same across the three groups of fighters, with an average career length of 7 years between a fighter's first and last UFC fight. How a fighter usually wins doesn't tell us much about how long they last in the UFC. This finding is limited because fighters needed at least five wins to be included so those who left early are missing, and fighters who are still active ahve shorter measured careers.
+
+
+# 5. Summary
+
+**Problem** I examined how UFC fights have been won over time and whether a fighter's usual winning method relates to career length.
+**Approach** I used about 8,700 UFC fights from Tidy Tuesday, grouped, results into a few categories, converted fight times into seconds, and built carrer summaries for each fighter.
+**Findings** Submissions were common in early UFC Events and became less common, while decisions grew to about half of all fights. Fights typically last close to the final bell. A fighter's most common winning method showed little relationship  to career length.
+**Implications** For fans and analysts the sports now rewards well rounded fighters and fights are less likely to end early. It also suggests that no single winning style protect a fighters longevity.
+**Limitations** Career length is affect by surviorship bias, since fighters need to win to staya and active fighters have incomplete careers. Weight Classes differ in size, and this analysis show association not cause. Something we could do in the future is is addeding fighter attributes such as reach and age, or even indivdual rankings.
+
