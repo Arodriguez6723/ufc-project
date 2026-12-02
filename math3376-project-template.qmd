@@ -17,7 +17,7 @@ The Ultimate Fighting Championship (UFC) has changed a great deal since its firs
 
 This matters to anyone who follows the sport, from fans to analysts to people who cover or bet on fights, because the way fights end affects how they are scored, promoted, and judged
 
-To ansewer this, I used UFC fight records from the TidyTuesday project (contains 8700 fights). I grouped the result labels into a few different categories(KO/TKO, submission, decision, doctor stoppage), converted the fight time into seconds, and reshaped the data to one row per fighter per fight so I could build career summaries. I then used time trend plots, boxplots, and summary tables to compare fights across eras and fighters across winning styles. The goal is to show reader how the sport's results have shifted and whether any winning style is linked to longer careers
+To answer this, I used UFC fight records from the TidyTuesday project (contains 8700 fights). I grouped the result labels into a few different categories(KO/TKO, submission, decision, doctor stoppage), converted the fight time into seconds, and reshaped the data to one row per fighter per fight so I could build career summaries. I then used time trend plots, boxplots, and summary tables to compare fights across eras and fighters across winning styles. The goal is to show reader how the sport's results have shifted and whether any winning style is linked to longer careers
 
 # 2. Packages
 
@@ -340,7 +340,6 @@ kable(var_summary, caption = " Summary of the variables used in the analysis")
 
 ```
 The cleaned fights table has `r format(nrow(fights_clean), big.mark = ",") ` fights from `r min(fights_clean$year)` to `r max(fights_clean$year)` and `r pct(mean(fights_clean$has_winner))` of them have a clear winner. The career table has `r format(nrow(careers), big.mark = ",")` fighters, with a median of  `r median(careers$n_fights)` UFC fights each and a median career length of `r round(median(careers$years_active), 1)` years.
-```
 
 # Exploratory Data Analysis
 
