@@ -2225,6 +2225,10 @@ vertical-align: -.125em;
   <li><a href="#career-summaries" id="toc-career-summaries" class="nav-link" data-scroll-target="#career-summaries">3.5 Career summaries</a></li>
   <li><a href="#the-clean-data" id="toc-the-clean-data" class="nav-link" data-scroll-target="#the-clean-data">3.6 The clean data</a></li>
   <li><a href="#summary-of-the-key-variables" id="toc-summary-of-the-key-variables" class="nav-link" data-scroll-target="#summary-of-the-key-variables">3.7 Summary of the key Variables</a></li>
+  </ul></li>
+  <li><a href="#exploratory-data-analysis" id="toc-exploratory-data-analysis" class="nav-link" data-scroll-target="#exploratory-data-analysis">Exploratory Data Analysis</a>
+  <ul class="collapse">
+  <li><a href="#how-fights-are-won-over-time" id="toc-how-fights-are-won-over-time" class="nav-link" data-scroll-target="#how-fights-are-won-over-time">4.1 How fights are won over time</a></li>
   <li><a href="#fight-duration-by-era" id="toc-fight-duration-by-era" class="nav-link" data-scroll-target="#fight-duration-by-era">4.2 Fight duration by era</a></li>
   <li><a href="#career-length-by-dominant-winning-method" id="toc-career-length-by-dominant-winning-method" class="nav-link" data-scroll-target="#career-length-by-dominant-winning-method">4.3 Career length by dominant winning method</a></li>
   </ul></li>
@@ -2263,7 +2267,7 @@ vertical-align: -.125em;
 <h1>1. Introduction</h1>
 <p>The Ultimate Fighting Championship (UFC) has changed a great deal since its first event in 1993. Early events pitted fighters from different martial arts against each other, while today’s fighters are trained across striking and grappling. This project focuses on asking how have UFC fights been won over time, and does the way a fighter usually wins relate to how long their UFC career lasts?</p>
 <p>This matters to anyone who follows the sport, from fans to analysts to people who cover or bet on fights, because the way fights end affects how they are scored, promoted, and judged</p>
-<p>To ansewer this, I used UFC fight records from the TidyTuesday project (contains 8700 fights). I grouped the result labels into a few different categories(KO/TKO, submission, decision, doctor stoppage), converted the fight time into seconds, and reshaped the data to one row per fighter per fight so I could build career summaries. I then used time trend plots, boxplots, and summary tables to compare fights across eras and fighters across winning styles. The goal is to show reader how the sport’s results have shifted and whether any winning style is linked to longer careers</p>
+<p>To answer this, I used UFC fight records from the TidyTuesday project (contains 8700 fights). I grouped the result labels into a few different categories(KO/TKO, submission, decision, doctor stoppage), converted the fight time into seconds, and reshaped the data to one row per fighter per fight so I could build career summaries. I then used time trend plots, boxplots, and summary tables to compare fights across eras and fighters across winning styles. The goal is to show reader how the sport’s results have shifted and whether any winning style is linked to longer careers</p>
 </section>
 <section id="packages" class="level1">
 <h1>2. Packages</h1>
@@ -3105,27 +3109,28 @@ vertical-align: -.125em;
 </div>
 </div>
 <p>The cleaned fights table has 8,736 fights from 1994 to 2026 and 98.2% of them have a clear winner. The career table has 2,699 fighters, with a median of 4 UFC fights each and a median career length of 2 years.</p>
-<pre><code>
-# Exploratory Data Analysis
-
-## 4.1 How fights are won over time
-
-
-::: {.cell}
-
-```{.r .cell-code}
-fights_clean |&gt;
-  filter(has_winner, method_type!= &quot;Other&quot;) |&gt;
-  count(year, method_type) |&gt;
-  complete(year, method_type, fill = list(n = 0)) |&gt;
-  group_by(year) |&gt;
-  mutate(share = n / sum(n)) |&gt;
-  ggplot(aes(year, share, fill = method_type)) +
-  geom_area() +
-  scale_y_continuous(labels = percent) +
-  scale_fill_brewer(palette = &quot;Set2&quot;) +
-  labs(title = &quot;How UFC fights are won, 1993 to present&quot;,
-       x = &quot;Year&quot;, y = &quot; Share of fights with a winner&quot;, fill = &quot;Method&quot;)</code></pre>
+</section>
+</section>
+<section id="exploratory-data-analysis" class="level1">
+<h1>Exploratory Data Analysis</h1>
+<section id="how-fights-are-won-over-time" class="level2">
+<h2 class="anchored" data-anchor-id="how-fights-are-won-over-time">4.1 How fights are won over time</h2>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb34"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a>fights_clean <span class="sc">|&gt;</span></span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(has_winner, method_type<span class="sc">!=</span> <span class="st">&quot;Other&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">count</span>(year, method_type) <span class="sc">|&gt;</span></span>
+<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">complete</span>(year, method_type, <span class="at">fill =</span> <span class="fu">list</span>(<span class="at">n =</span> <span class="dv">0</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(year) <span class="sc">|&gt;</span></span>
+<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">share =</span> n <span class="sc">/</span> <span class="fu">sum</span>(n)) <span class="sc">|&gt;</span></span>
+<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(year, share, <span class="at">fill =</span> method_type)) <span class="sc">+</span></span>
+<span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_area</span>() <span class="sc">+</span></span>
+<span id="cb34-9"><a href="#cb34-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_y_continuous</span>(<span class="at">labels =</span> percent) <span class="sc">+</span></span>
+<span id="cb34-10"><a href="#cb34-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_brewer</span>(<span class="at">palette =</span> <span class="st">&quot;Set2&quot;</span>) <span class="sc">+</span></span>
+<span id="cb34-11"><a href="#cb34-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;How UFC fights are won, 1993 to present&quot;</span>,</span>
+<span id="cb34-12"><a href="#cb34-12" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Year&quot;</span>, <span class="at">y =</span> <span class="st">&quot; Share of fights with a winner&quot;</span>, <span class="at">fill =</span> <span class="st">&quot;Method&quot;</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
 <div class="cell-output-display">
 <div id="fig-method-trend" class="quarto-float quarto-figure quarto-figure-center anchored" width="672">
 <figure class="quarto-float quarto-float-fig figure">
@@ -3138,7 +3143,7 @@ Figure 1
 </figure>
 </div>
 </div>
-<p>:::</p>
+</div>
 <p>Submissions made up a large share of early UFC wins, but their share dropped shared after the 1990s and has stayed low since about 2010. Decisions grew from a very small share to about half of all fights, while KO/TKO wins stayed fairly steady at about a third. This suggests that fighters became more well rounded so one skill was less likely to end a fight quickly.</p>
 </section>
 <section id="fight-duration-by-era" class="level2">
